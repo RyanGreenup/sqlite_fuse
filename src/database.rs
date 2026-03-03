@@ -95,6 +95,7 @@ impl Database {
         Ok(rows_affected > 0)
     }
 
+    #[cfg(test)]
     pub fn list_folders_by_parent(
         &self,
         parent_id: Option<&str>,
@@ -206,6 +207,7 @@ impl Database {
         Ok(rows_affected > 0)
     }
 
+    #[cfg(test)]
     pub fn list_notes_by_parent(
         &self,
         parent_id: Option<&str>,
@@ -225,6 +227,65 @@ impl Database {
         };
 
         note_iter.collect()
+    }
+
+    /// Lightweight folder listing for readdir — returns only id and title (no timestamps)
+    pub fn list_folder_metadata_by_parent(
+        &self,
+        parent_id: Option<&str>,
+        user_id: &str,
+    ) -> Result<Vec<FolderEntry>> {
+        let map_row = |row: &rusqlite::Row| -> rusqlite::Result<FolderEntry> {
+            Ok(FolderEntry {
+                id: row.get(0)?,
+                title: row.get(1)?,
+            })
+        };
+
+        match parent_id {
+            Some(pid) => {
+                let mut stmt = self.connection.prepare(
+                    "SELECT id, title FROM folders WHERE parent_id = ?1 AND user_id = ?2 ORDER BY title",
+                )?;
+                stmt.query_map(params![pid, user_id], map_row)?.collect()
+            }
+            None => {
+                let mut stmt = self.connection.prepare(
+                    "SELECT id, title FROM folders WHERE parent_id IS NULL AND user_id = ?1 ORDER BY title",
+                )?;
+                stmt.query_map([user_id], map_row)?.collect()
+            }
+        }
+    }
+
+    /// Lightweight note listing for readdir — returns only id, title, syntax (no content/timestamps)
+    pub fn list_note_metadata_by_parent(
+        &self,
+        parent_id: Option<&str>,
+        user_id: &str,
+    ) -> Result<Vec<NoteEntry>> {
+        let map_row = |row: &rusqlite::Row| -> rusqlite::Result<NoteEntry> {
+            Ok(NoteEntry {
+                id: row.get(0)?,
+                title: row.get(1)?,
+                syntax: row.get(2)?,
+            })
+        };
+
+        match parent_id {
+            Some(pid) => {
+                let mut stmt = self.connection.prepare(
+                    "SELECT id, title, syntax FROM notes WHERE parent_id = ?1 AND user_id = ?2 ORDER BY title",
+                )?;
+                stmt.query_map(params![pid, user_id], map_row)?.collect()
+            }
+            None => {
+                let mut stmt = self.connection.prepare(
+                    "SELECT id, title, syntax FROM notes WHERE parent_id IS NULL AND user_id = ?1 ORDER BY title",
+                )?;
+                stmt.query_map([user_id], map_row)?.collect()
+            }
+        }
     }
 
     #[cfg(test)]
@@ -511,6 +572,21 @@ pub struct Note {
     pub user_id: String,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+}
+
+/// Lightweight note metadata for readdir (no content, abstract, or timestamps)
+#[derive(Debug, Clone)]
+pub struct NoteEntry {
+    pub id: String,
+    pub title: String,
+    pub syntax: String,
+}
+
+/// Lightweight folder metadata for readdir (no timestamps)
+#[derive(Debug, Clone)]
+pub struct FolderEntry {
+    pub id: String,
+    pub title: String,
 }
 
 #[allow(dead_code)]

@@ -6,7 +6,7 @@ PRAGMA journal_mode=WAL;
 
 CREATE TABLE folders (
   id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
-  title TEXT NOT NULL,
+  title TEXT NOT NULL CHECK(length(title) > 0 AND INSTR(title, '/') = 0 AND INSTR(title, X'00') = 0),
   parent_id TEXT,
   user_id TEXT NOT NULL,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -26,7 +26,7 @@ CREATE INDEX idx_folders_root_user_title ON folders(user_id, title) WHERE parent
 
 CREATE TABLE notes (
     id TEXT PRIMARY KEY,
-    title TEXT NOT NULL,
+    title TEXT NOT NULL CHECK(length(title) > 0 AND INSTR(title, '/') = 0 AND INSTR(title, X'00') = 0),
     abstract TEXT,
     content TEXT NOT NULL,
     syntax TEXT NOT NULL DEFAULT 'md',

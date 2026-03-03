@@ -194,11 +194,7 @@ impl ExampleFuseFs {
     /// Check if a filename is valid for use in FUSE directory entries.
     /// Names containing '/' or '\0' would corrupt path handling.
     fn is_valid_entry_name(name: &str) -> bool {
-        if name.is_empty() || name.contains('/') || name.contains('\0') {
-            false
-        } else {
-            true
-        }
+        !(name.is_empty() || name.contains('/') || name.contains('\0'))
     }
 
     fn update_inode_mappings(&mut self, old_path: &str, new_path: &str) {
@@ -660,7 +656,7 @@ impl Filesystem for ExampleFuseFs {
             // Root directory - get top-level folders and notes
 
             // Get root folders
-            match self.db.list_folders_by_parent(None, self.user_id.as_str()) {
+            match self.db.list_folder_metadata_by_parent(None, self.user_id.as_str()) {
                 Ok(folders) => {
                     for folder in folders {
                         let name = folder.title.clone();
@@ -684,7 +680,7 @@ impl Filesystem for ExampleFuseFs {
             }
 
             // Get root notes
-            match self.db.list_notes_by_parent(None, self.user_id.as_str()) {
+            match self.db.list_note_metadata_by_parent(None, self.user_id.as_str()) {
                 Ok(notes) => {
                     for note in notes {
                         let filename = format!("{}.{}", note.title, note.syntax);
@@ -713,7 +709,7 @@ impl Filesystem for ExampleFuseFs {
             // Get direct child folders
             match self
                 .db
-                .list_folders_by_parent(Some(&current_folder_id), self.user_id.as_str())
+                .list_folder_metadata_by_parent(Some(&current_folder_id), self.user_id.as_str())
             {
                 Ok(folders) => {
                     for folder in folders {
@@ -744,7 +740,7 @@ impl Filesystem for ExampleFuseFs {
             // Get direct child notes
             match self
                 .db
-                .list_notes_by_parent(Some(&current_folder_id), self.user_id.as_str())
+                .list_note_metadata_by_parent(Some(&current_folder_id), self.user_id.as_str())
             {
                 Ok(notes) => {
                     for note in notes {
@@ -808,6 +804,12 @@ impl Filesystem for ExampleFuseFs {
         };
 
         eprintln!("[DEBUG] mkdir: parent={parent}, name={folder_name}");
+
+        if !Self::is_valid_entry_name(folder_name) {
+            eprintln!("[ERROR] mkdir: Invalid folder name {:?} (must be non-empty, no '/' or '\\0')", folder_name);
+            reply.error(libc::EINVAL);
+            return;
+        }
 
         // Get parent path
         let parent_path = match self.get_path_from_inode(parent) {
@@ -962,6 +964,12 @@ impl Filesystem for ExampleFuseFs {
         eprintln!(
             "[DEBUG] create: parent={parent}, name={file_name}, mode={mode:#o}, flags={flags:#x}"
         );
+
+        if !Self::is_valid_entry_name(file_name) {
+            eprintln!("[ERROR] create: Invalid file name {:?} (must be non-empty, no '/' or '\\0')", file_name);
+            reply.error(libc::EINVAL);
+            return;
+        }
 
         // Get parent path
         let parent_path = match self.get_path_from_inode(parent) {
@@ -1187,12 +1195,12 @@ impl Filesystem for ExampleFuseFs {
             }
         }
 
-        // Get the note ID and current content
-        let (note_id, current_content) = match self.db.get_note_id_by_path(db_path) {
+        // Get the note ID, current content, and metadata for the update
+        let (note_id, current_content, note_title, note_abstract, note_syntax) = match self.db.get_note_id_by_path(db_path) {
             Ok(Some(note_id)) => {
                 // Get the note content
                 match self.db.get_note_by_id(&note_id) {
-                    Ok(Some(note)) => (note_id, note.content),
+                    Ok(Some(note)) => (note_id, note.content, note.title, note.abstract_text, note.syntax),
                     Ok(None) => {
                         eprintln!("[ERROR] write: Note with id {note_id} not found in database");
                         reply.error(ENOENT);
@@ -1244,29 +1252,13 @@ impl Filesystem for ExampleFuseFs {
             String::from_utf8_lossy(&content_bytes).to_string()
         };
 
-        // Update the note content in the database
-        // First get the note again to preserve title, syntax, etc.
-        let note = match self.db.get_note_by_id(&note_id) {
-            Ok(Some(note)) => note,
-            Ok(None) => {
-                eprintln!("[ERROR] write: Note disappeared during write operation");
-                reply.error(ENOENT);
-                return;
-            }
-            Err(e) => {
-                eprintln!("[ERROR] write: Database error re-retrieving note: {e}");
-                reply.error(libc::EIO);
-                return;
-            }
-        };
-
-        // Update the note with new content
+        // Update the note with new content using metadata from the first fetch
         match self.db.update_note(
             &note_id,
-            &note.title,
-            note.abstract_text.as_deref(),
+            &note_title,
+            note_abstract.as_deref(),
             &new_content,
-            &note.syntax,
+            &note_syntax,
         ) {
             Ok(_success) => {
                 reply.written(data.len() as u32);
@@ -1612,6 +1604,12 @@ impl Filesystem for ExampleFuseFs {
 
         eprintln!("[DEBUG] rename: {old_name} -> {new_name}");
 
+        if !Self::is_valid_entry_name(new_name) {
+            eprintln!("[ERROR] rename: Invalid new name {:?} (must be non-empty, no '/' or '\\0')", new_name);
+            reply.error(libc::EINVAL);
+            return;
+        }
+
         // Get parent paths
         let parent_path = match self.get_path_from_inode(parent) {
             Some(path) => path.clone(),
@@ -1913,6 +1911,12 @@ impl Filesystem for ExampleFuseFs {
                 return;
             }
         };
+
+        if !Self::is_valid_entry_name(file_name) {
+            eprintln!("[ERROR] mknod: Invalid file name {:?} (must be non-empty, no '/' or '\\0')", file_name);
+            reply.error(libc::EINVAL);
+            return;
+        }
 
         // Get parent path
         let parent_path = match self.get_path_from_inode(parent) {

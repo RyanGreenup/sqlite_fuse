@@ -121,6 +121,16 @@ fn main() {
         }
     };
 
+    // Set PRAGMAs for data integrity and performance
+    con.execute_batch(
+        "PRAGMA foreign_keys = ON;
+         PRAGMA journal_mode = WAL;
+         PRAGMA synchronous = NORMAL;
+         PRAGMA cache_size = -8000;
+         PRAGMA mmap_size = 268435456;",
+    )
+    .expect("Failed to set PRAGMAs");
+
     // Parse the timezone
     let timezone = match Tz::from_str(&cli.timezone) {
         Ok(tz) => Some(tz),
