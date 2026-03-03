@@ -191,6 +191,16 @@ impl ExampleFuseFs {
 
         Ok(fs)
     }
+    /// Check if a filename is valid for use in FUSE directory entries.
+    /// Names containing '/' or '\0' would corrupt path handling.
+    fn is_valid_entry_name(name: &str) -> bool {
+        if name.is_empty() || name.contains('/') || name.contains('\0') {
+            false
+        } else {
+            true
+        }
+    }
+
     fn update_inode_mappings(&mut self, old_path: &str, new_path: &str) {
         // Collect paths to update (including descendants)
         let mut paths_to_update = Vec::new();
@@ -654,6 +664,10 @@ impl Filesystem for ExampleFuseFs {
                 Ok(folders) => {
                     for folder in folders {
                         let name = folder.title.clone();
+                        if !Self::is_valid_entry_name(&name) {
+                            eprintln!("[WARN] readdir: Skipping folder with invalid name {:?} (id={})", name, folder.id);
+                            continue;
+                        }
                         if !seen_names.contains(&name) {
                             seen_names.insert(name.clone());
                             let folder_path = format!("/{name}");
@@ -674,6 +688,10 @@ impl Filesystem for ExampleFuseFs {
                 Ok(notes) => {
                     for note in notes {
                         let filename = format!("{}.{}", note.title, note.syntax);
+                        if !Self::is_valid_entry_name(&filename) {
+                            eprintln!("[WARN] readdir: Skipping note with invalid filename {:?} (id={})", filename, note.id);
+                            continue;
+                        }
                         if !seen_names.contains(&filename) {
                             seen_names.insert(filename.clone());
                             let file_path = format!("/{filename}");
@@ -700,6 +718,10 @@ impl Filesystem for ExampleFuseFs {
                 Ok(folders) => {
                     for folder in folders {
                         let name = folder.title.clone();
+                        if !Self::is_valid_entry_name(&name) {
+                            eprintln!("[WARN] readdir: Skipping folder with invalid name {:?} (id={})", name, folder.id);
+                            continue;
+                        }
                         if !seen_names.contains(&name) {
                             seen_names.insert(name.clone());
                             let folder_path = if path == "/" {
@@ -727,6 +749,10 @@ impl Filesystem for ExampleFuseFs {
                 Ok(notes) => {
                     for note in notes {
                         let filename = format!("{}.{}", note.title, note.syntax);
+                        if !Self::is_valid_entry_name(&filename) {
+                            eprintln!("[WARN] readdir: Skipping note with invalid filename {:?} (id={})", filename, note.id);
+                            continue;
+                        }
                         if !seen_names.contains(&filename) {
                             seen_names.insert(filename.clone());
                             let file_path = if path == "/" {

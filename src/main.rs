@@ -139,10 +139,9 @@ fn main() {
         }
     };
 
-    let options = vec![MountOption::FSName("fuse_ecample".to_string())];
-    // These require specific behaviour in  /etc/fuse.conf because umount requires root
-    // root is not the user so it gets tricky
-    // options.push(MountOption::AutoUnmount);
-    // options.push(MountOption::AllowRoot);
+    let options = vec![
+        MountOption::FSName("fuse_ecample".to_string()),
+        MountOption::AllowOther,
+    ];
     fuser::mount2(fs, cli.mountpoint, &options).unwrap();
 }
