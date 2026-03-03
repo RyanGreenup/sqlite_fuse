@@ -291,7 +291,7 @@ impl Database {
     #[cfg(test)]
     pub fn get_folder_path_by_id(&self, id: &str, user_id: &str) -> Result<Option<String>> {
         let mut stmt = self.connection.prepare(
-            "SELECT full_path FROM v_folder_id_path_mapping WHERE id = ?1 AND user_id = ?2",
+            "SELECT full_path FROM mv_folder_paths WHERE folder_id = ?1 AND user_id = ?2",
         )?;
 
         let mut path_iter = stmt.query_map([id, user_id], |row| row.get::<_, String>(0))?;
@@ -304,7 +304,7 @@ impl Database {
 
     pub fn get_folder_id_by_path(&self, path: &str, user_id: &str) -> Result<Option<String>> {
         let mut stmt = self.connection.prepare(
-            "SELECT id FROM v_folder_id_path_mapping WHERE full_path = ?1 AND user_id = ?2",
+            "SELECT folder_id FROM mv_folder_paths WHERE full_path = ?1 AND user_id = ?2",
         )?;
 
         let mut id_iter = stmt.query_map([path, user_id], |row| row.get::<_, String>(0))?;
@@ -319,7 +319,7 @@ impl Database {
     pub fn get_note_path_by_id(&self, id: &str) -> Result<Option<String>> {
         let mut stmt = self
             .connection
-            .prepare("SELECT full_path FROM v_note_id_path_mapping WHERE id = ?1")?;
+            .prepare("SELECT full_path FROM mv_note_paths WHERE note_id = ?1")?;
 
         let mut path_iter = stmt.query_map([id], |row| row.get::<_, String>(0))?;
 
@@ -332,7 +332,7 @@ impl Database {
     pub fn get_note_id_by_path(&self, path: &str) -> Result<Option<String>> {
         let mut stmt = self
             .connection
-            .prepare("SELECT id FROM v_note_id_path_mapping WHERE full_path = ?1")?;
+            .prepare("SELECT note_id FROM mv_note_paths WHERE full_path = ?1")?;
 
         let mut id_iter = stmt.query_map([path], |row| row.get::<_, String>(0))?;
 

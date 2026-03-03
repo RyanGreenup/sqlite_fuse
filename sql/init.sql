@@ -156,6 +156,134 @@ END;
 -- Views ---------------------------------------------------
 ------------------------------------------------------------
 
+------------------------------------------------------------
+-- Materialized Path Tables --------------------------------
+------------------------------------------------------------
+
+CREATE TABLE mv_folder_paths (
+  folder_id TEXT PRIMARY KEY,
+  full_path TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  FOREIGN KEY (folder_id) REFERENCES folders (id) ON DELETE CASCADE
+);
+CREATE INDEX idx_mv_folder_paths_user ON mv_folder_paths (user_id);
+CREATE INDEX idx_mv_folder_paths_full_path ON mv_folder_paths (full_path);
+
+CREATE TABLE mv_note_paths (
+  note_id TEXT PRIMARY KEY,
+  full_path TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  FOREIGN KEY (note_id) REFERENCES notes (id) ON DELETE CASCADE
+);
+CREATE INDEX idx_mv_note_paths_user ON mv_note_paths (user_id);
+CREATE INDEX idx_mv_note_paths_full_path ON mv_note_paths (full_path);
+
+-- Folder path triggers
+CREATE TRIGGER mv_folder_paths_insert AFTER INSERT ON folders BEGIN
+INSERT INTO mv_folder_paths (folder_id, full_path, user_id)
+VALUES (
+  new.id,
+  CASE
+    WHEN new.parent_id IS NULL THEN new.title
+    ELSE (SELECT full_path FROM mv_folder_paths WHERE folder_id = new.parent_id) || '/' || new.title
+  END,
+  new.user_id
+);
+END;
+
+CREATE TRIGGER mv_folder_paths_delete AFTER DELETE ON folders BEGIN
+DELETE FROM mv_folder_paths WHERE folder_id = old.id;
+END;
+
+CREATE TRIGGER mv_folder_paths_update
+AFTER UPDATE ON folders
+WHEN old.title != new.title OR old.parent_id IS NOT new.parent_id BEGIN
+
+-- Update this folder's path
+UPDATE mv_folder_paths
+SET full_path = CASE
+  WHEN new.parent_id IS NULL THEN new.title
+  ELSE (SELECT full_path FROM mv_folder_paths WHERE folder_id = new.parent_id) || '/' || new.title
+END
+WHERE folder_id = new.id;
+
+-- Update all descendant folders' paths
+UPDATE mv_folder_paths
+SET full_path = (
+  SELECT
+    CASE
+      WHEN f.parent_id IS NULL THEN f.title
+      ELSE (SELECT full_path FROM mv_folder_paths WHERE folder_id = f.parent_id) || '/' || f.title
+    END
+  FROM folders f
+  WHERE f.id = mv_folder_paths.folder_id
+)
+WHERE folder_id IN (
+  WITH RECURSIVE descendant_folders AS (
+    SELECT id FROM folders WHERE parent_id = new.id
+    UNION ALL
+    SELECT f.id FROM folders f
+    INNER JOIN descendant_folders df ON f.parent_id = df.id
+  )
+  SELECT id FROM descendant_folders
+);
+
+-- Update all notes under this folder tree
+UPDATE mv_note_paths
+SET full_path = (
+  SELECT
+    CASE
+      WHEN n.parent_id IS NULL THEN n.title || '.' || n.syntax
+      ELSE (SELECT full_path FROM mv_folder_paths WHERE folder_id = n.parent_id) || '/' || n.title || '.' || n.syntax
+    END
+  FROM notes n
+  WHERE n.id = mv_note_paths.note_id
+)
+WHERE note_id IN (
+  WITH RECURSIVE descendant_folders AS (
+    SELECT id FROM folders WHERE id = new.id
+    UNION ALL
+    SELECT f.id FROM folders f
+    INNER JOIN descendant_folders df ON f.parent_id = df.id
+  )
+  SELECT n.id FROM notes n
+  WHERE n.parent_id IN (SELECT id FROM descendant_folders)
+);
+
+END;
+
+-- Note path triggers
+CREATE TRIGGER mv_note_paths_insert AFTER INSERT ON notes BEGIN
+INSERT INTO mv_note_paths (note_id, full_path, user_id)
+VALUES (
+  new.id,
+  CASE
+    WHEN new.parent_id IS NULL THEN new.title || '.' || new.syntax
+    ELSE (SELECT full_path FROM mv_folder_paths WHERE folder_id = new.parent_id) || '/' || new.title || '.' || new.syntax
+  END,
+  new.user_id
+);
+END;
+
+CREATE TRIGGER mv_note_paths_delete AFTER DELETE ON notes BEGIN
+DELETE FROM mv_note_paths WHERE note_id = old.id;
+END;
+
+CREATE TRIGGER mv_note_paths_update
+AFTER UPDATE ON notes
+WHEN old.title != new.title OR old.parent_id IS NOT new.parent_id OR old.syntax != new.syntax BEGIN
+UPDATE mv_note_paths
+SET full_path = CASE
+  WHEN new.parent_id IS NULL THEN new.title || '.' || new.syntax
+  ELSE (SELECT full_path FROM mv_folder_paths WHERE folder_id = new.parent_id) || '/' || new.title || '.' || new.syntax
+END
+WHERE note_id = new.id;
+END;
+
+------------------------------------------------------------
+-- Views ---------------------------------------------------
+------------------------------------------------------------
+
 CREATE VIEW v_folder_id_path_mapping AS
 WITH RECURSIVE folder_path AS (
     -- Base case: root folders (folders with no parent)
